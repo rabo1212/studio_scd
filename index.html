@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>back.lot Studio Scheduler</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', -apple-system, sans-serif; }
+        body { background: #0a0a0a; color: #fff; min-height: 100vh; }
+        .btn { cursor: pointer; transition: all 0.15s; }
+        .btn:hover { opacity: 0.8; }
+        .input { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 12px 16px; color: #fff; width: 100%; outline: none; }
+        .input:focus { border-color: #666; }
+        .card { background: #111; border: 1px solid #222; border-radius: 12px; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .cat-product { background: #f59e0b; }
+        .cat-artwork { background: #8b5cf6; }
+        .cat-rental { background: #ec4899; }
+        .cat-portrait { background: #06b6d4; }
+        input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); }
+        select option { background: #1a1a1a; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+const { useState, useEffect, useMemo } = React;
+
+const CATEGORIES = [
+    { id: 'product', name: '제품촬영', bg: 'cat-product', color: '#f59e0b', price: 300000 },
+    { id: 'artwork', name: '작품촬영', bg: 'cat-artwork', color: '#8b5cf6', price: 250000 },
+    { id: 'rental', name: '스튜디오대여', bg: 'cat-rental', color: '#ec4899', price: 100000 },
+    { id: 'portrait', name: '인물촬영', bg: 'cat-portrait', color: '#06b6d4', price: 200000 }
+];
+
+const HOURS = Array.from({ length: 16 }, (_, i) => i + 7);
+const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+const SAMPLE_BOOKINGS = [
+    { id: 1, category: 'product', clientId: 1, project: '신제품 립스틱', date: '2026-01-20', startHour: 9, duration: 3, note: '소품 준비', price: 900000, status: 'confirmed' },
+    { id: 2, category: 'artwork', clientId: 2, project: '개인전 도록', date: '2026-01-20', startHour: 14, duration: 4, note: '', price: 1000000, status: 'confirmed' },
+    { id: 3, category: 'rental', clientId: 3, project: '스튜디오 대여', date: '2026-01-21', startHour: 10, duration: 5, note: '조명 포함', price: 500000, status: 'pending' },
+    { id: 4, category: 'portrait', clientId: 4, project: '프로필 촬영', date: '2026-01-21', startHour: 13, duration: 2, note: '', price: 400000, status: 'confirmed' },
+    { id: 5, category: 'product', clientId: 5, project: '전자기기', date: '2026-01-22', startHour: 8, duration: 6, note: '화이트 배경', price: 1800000, status: 'completed' },
+];
+
+const SAMPLE_CLIENTS = [
+    { id: 1, name: '(주)뷰티코스메틱', contact: '김마케팅', phone: '010-1234-5678', email: 'mk@beauty.com', company: '뷰티코스메틱', note: 'VIP' },
+    { id: 2, name: '김작가', contact: '김작가', phone: '010-2345-6789', email: 'artist@gmail.com', company: '개인', note: '' },
+    { id: 3, name: '이프리랜서', contact: '이프리', phone: '010-3456-7890', email: 'free@naver.com', company: '프리랜서', note: '' },
+    { id: 4, name: '박배우', contact: '박배우', phone: '010-4567-8901', email: 'actor@agency.com', company: '스타에이전시', note: '' },
+    { id: 5, name: '테크기어', contact: '최기획', phone: '010-5678-9012', email: 'plan@tech.kr', company: '테크기어(주)', note: '' },
+];
+
+const fmt = d => d.toISOString().split('T')[0];
+
+function App() {
+    const [view, setView] = useState('scheduler');
+    const [date, setDate] = useState(new Date());
+    const [bookings, setBookings] = useState(() => JSON.parse(localStorage.getItem('bl-book2')) || SAMPLE_BOOKINGS);
+    const [clients, setClients] = useState(() => JSON.parse(localStorage.getItem('bl-cli2')) || SAMPLE_CLIENTS);
+    const [modal, setModal] = useState(null);
+    const [gantt, setGantt] = useState(true);
+
+    useEffect(() => { localStorage.setItem('bl-book2', JSON.stringify(bookings)); }, [bookings]);
+    useEffect(() => { localStorage.setItem('bl-cli2', JSON.stringify(clients)); }, [clients]);
+
+    const getClient = id => clients.find(c => c.id === id)?.name || '미지정';
+    const dayBookings = d => bookings.filter(b => b.date === fmt(d));
+
+    const saveBooking = b => {
+        if (b.id) setBookings(p => p.map(x => x.id === b.id ? b : x));
+        else setBookings(p => [...p, { ...b, id: Date.now() }]);
+        setModal(null);
+    };
+    const deleteBooking = id => { if (confirm('삭제?')) { setBookings(p => p.filter(b => b.id !== id)); setModal(null); } };
+    const saveClient = c => {
+        if (c.id) setClients(p => p.map(x => x.id === c.id ? c : x));
+        else setClients(p => [...p, { ...c, id: Date.now() }]);
+        setModal(null);
+    };
+    const deleteClient = id => { if (confirm('삭제?')) { setClients(p => p.filter(c => c.id !== id)); setModal(null); } };
+
+    const handleDrop = (bid, hour, cat) => {
+        setBookings(p => p.map(b => b.id === bid ? { ...b, startHour: Math.max(7, Math.min(22 - b.duration, hour)), category: cat } : b));
+    };
+
+    return (
+        <div style={{ padding: 24, maxWidth: 1400, margin: '0 auto' }}>
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div style={{ width: 40, height: 40, background: '#fff', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>📷</div>
+                    <div>
+                        <div style={{ fontWeight: 700, fontSize: 20 }}>back.lot</div>
+                        <div style={{ fontSize: 12, color: '#666' }}>Studio Scheduler</div>
+                    </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                    {['scheduler', 'calendar', 'clients', 'stats'].map(v => (
+                        <button key={v} onClick={() => setView(v)} className="btn" style={{ padding: '10px 20px', background: view === v ? '#fff' : '#1a1a1a', color: view === v ? '#000' : '#888', border: 'none', borderRadius: 8, fontWeight: 500 }}>
+                            {v === 'scheduler' ? '스케줄러' : v === 'calendar' ? '월간' : v === 'clients' ? '클라이언트' : '통계'}
+                        </button>
+                    ))}
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                    <button onClick={() => setModal({ type: 'client' })} className="btn" style={{ padding: '10px 16px', background: '#1a1a1a', color: '#fff', border: '1px solid #333', borderRadius: 8 }}>+ 클라이언트</button>
+                    <button onClick={() => setModal({ type: 'booking', data: { category: 'product', clientId: '', project: '', date: fmt(date), startHour: 9, duration: 2, note: '', price: 600000, status: 'pending' } })} className="btn" style={{ padding: '10px 20px', background: '#fff', color: '#000', border: 'none', borderRadius: 8, fontWeight: 600 }}>+ 새 예약</button>
+                </div>
+            </div>
+
+            {view === 'scheduler' && <Scheduler {...{ date, setDate, bookings: dayBookings(date), allBookings: bookings, getClient, setModal, gantt, setGantt, handleDrop, fmt }} />}
+            {view === 'calendar' && <Calendar {...{ date, setDate, bookings, getClient, setModal, setView, fmt }} />}
+            {view === 'clients' && <Clients {...{ clients, bookings, setModal }} />}
+            {view === 'stats' && <Stats {...{ bookings, clients, getClient }} />}
+
+            {modal?.type === 'booking' && <BookingModal data={modal.data} clients={clients} onSave={saveBooking} onClose={() => setModal(null)} onDelete={modal.data?.id ? () => deleteBooking(modal.data.id) : null} />}
+            {modal?.type === 'client' && <ClientModal data={modal.data} onSave={saveClient} onClose={() => setModal(null)} onDelete={modal.data?.id ? () => deleteClient(modal.data.id) : null} />}
+        </div>
+    );
+}
+
+function Scheduler({ date, setDate, bookings, allBookings, getClient, setModal, gantt, setGantt, handleDrop, fmt }) {
+    const dates = [];
+    const start = new Date(date);
+    start.setDate(start.getDate() - 3);
+    for (let i = 0; i < 14; i++) { const d = new Date(start); d.setDate(d.getDate() + i); dates.push(d); }
+
+    return (
+        <>
+            {/* Date Selector */}
+            <div className="card" style={{ padding: 20, marginBottom: 20 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+                    <button onClick={() => { const d = new Date(date); d.setDate(d.getDate() - 7); setDate(d); }} className="btn" style={{ padding: '8px 12px', background: '#1a1a1a', border: '1px solid #333', borderRadius: 6, color: '#fff' }}>←</button>
+                    <div style={{ display: 'flex', gap: 4, flex: 1, overflow: 'hidden' }}>
+                        {dates.map((d, i) => {
+                            const sel = fmt(d) === fmt(date);
+                            const today = fmt(d) === fmt(new Date());
+                            const hasB = allBookings.some(b => b.date === fmt(d));
+                            return (
+                                <button key={i} onClick={() => setDate(d)} className="btn" style={{ flex: '1 0 0', minWidth: 48, padding: '8px 4px', background: sel ? '#fff' : 'transparent', color: sel ? '#000' : today ? '#fff' : '#666', border: 'none', borderRadius: 8, textAlign: 'center' }}>
+                                    <div style={{ fontSize: 11, marginBottom: 2 }}>{DAYS[d.getDay()]}</div>
+                                    <div style={{ fontSize: 16, fontWeight: 600 }}>{d.getDate()}</div>
+                                    {hasB && <div style={{ width: 4, height: 4, background: sel ? '#000' : '#666', borderRadius: 2, margin: '4px auto 0' }} />}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <button onClick={() => { const d = new Date(date); d.setDate(d.getDate() + 7); setDate(d); }} className="btn" style={{ padding: '8px 12px', background: '#1a1a1a', border: '1px solid #333', borderRadius: 6, color: '#fff' }}>→</button>
+                    <button onClick={() => setDate(new Date())} className="btn" style={{ padding: '8px 16px', background: '#1a1a1a', border: '1px solid #333', borderRadius: 6, color: '#fff', fontSize: 13 }}>오늘</button>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ fontSize: 18, fontWeight: 600 }}>{date.getFullYear()}년 {date.getMonth() + 1}월 {date.getDate()}일 <span style={{ color: '#666', fontWeight: 400 }}>{DAYS[date.getDay()]}요일</span></div>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                        <button onClick={() => setGantt(true)} className="btn" style={{ padding: '8px 16px', background: gantt ? '#fff' : '#1a1a1a', color: gantt ? '#000' : '#666', border: 'none', borderRadius: 6 }}>Gantt</button>
+                        <button onClick={() => setGantt(false)} className="btn" style={{ padding: '8px 16px', background: !gantt ? '#fff' : '#1a1a1a', color: !gantt ? '#000' : '#666', border: 'none', borderRadius: 6 }}>Table</button>
+                    </div>
+                </div>
+            </div>
+
+            {gantt ? <GanttView {...{ bookings, getClient, setModal, handleDrop, date, fmt }} /> : <TableView {...{ bookings, getClient, setModal }} />}
+
+            {/* Legend */}
+            <div style={{ display: 'flex', gap: 24, justifyContent: 'center', marginTop: 20, flexWrap: 'wrap' }}>
+                {CATEGORIES.map(c => (
+                    <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div style={{ width: 12, height: 12, borderRadius: 3, background: c.color }} />
+                        <span style={{ color: '#888', fontSize: 13 }}>{c.name}</span>
+                    </div>
+                ))}
+            </div>
+        </>
+    );
+}
+
+function GanttView({ bookings, getClient, setModal, handleDrop, date, fmt }) {
+    const hourW = 80;
+    const [dragging, setDragging] = useState(null);
+
+    return (
+        <div className="card" style={{ overflow: 'hidden' }}>
+            <div style={{ display: 'flex' }}>
+                <div style={{ width: 120, flexShrink: 0, borderRight: '1px solid #222' }}>
+                    <div style={{ height: 48, borderBottom: '1px solid #222', display: 'flex', alignItems: 'center', padding: '0 16px', color: '#666', fontSize: 13 }}>카테고리</div>
+                    {CATEGORIES.map(c => (
+                        <div key={c.id} style={{ height: 72, borderBottom: '1px solid #222', display: 'flex', alignItems: 'center', padding: '0 16px', gap: 8 }}>
+                            <div style={{ width: 8, height: 8, borderRadius: 2, background: c.color }} />
+                            <span style={{ fontSize: 13 }}>{c.name}</span>
+                        </div>
+                    ))}
+                </div>
+                <div style={{ flex: 1, overflowX: 'auto' }} className="scrollbar-hide">
+                    <div style={{ minWidth: HOURS.length * hourW }}>
+                        <div style={{ height: 48, borderBottom: '1px solid #222', display: 'flex' }}>
+                            {HOURS.map(h => (
+                                <div key={h} style={{ width: hourW, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRight: '1px solid #1a1a1a', color: '#666', fontSize: 13 }}>{h}:00</div>
+                            ))}
+                        </div>
+                        {CATEGORIES.map(cat => {
+                            const catB = bookings.filter(b => b.category === cat.id);
+                            return (
+                                <div key={cat.id} style={{ height: 72, borderBottom: '1px solid #222', position: 'relative' }}
+                                    onDragOver={e => e.preventDefault()}
+                                    onDrop={e => { if (dragging) { const rect = e.currentTarget.getBoundingClientRect(); const h = Math.floor((e.clientX - rect.left) / hourW) + 7; handleDrop(dragging.id, h, cat.id); setDragging(null); } }}
+                                    onClick={e => { if (e.target === e.currentTarget) { const rect = e.currentTarget.getBoundingClientRect(); const h = Math.floor((e.clientX - rect.left) / hourW) + 7; setModal({ type: 'booking', data: { category: cat.id, clientId: '', project: '', date: fmt(date), startHour: h, duration: 2, note: '', price: cat.price * 2, status: 'pending' } }); } }}>
+                                    {HOURS.map(h => <div key={h} style={{ position: 'absolute', top: 0, bottom: 0, left: (h - 7) * hourW, borderRight: '1px solid #1a1a1a' }} />)}
+                                    {catB.map(b => (
+                                        <div key={b.id} draggable onDragStart={() => setDragging(b)} onDragEnd={() => setDragging(null)}
+                                            style={{ position: 'absolute', top: 8, bottom: 8, left: (b.startHour - 7) * hourW + 4, width: b.duration * hourW - 8, background: cat.color, borderRadius: 6, padding: '8px 12px', cursor: 'grab', opacity: dragging?.id === b.id ? 0.5 : 1 }}
+                                            onClick={e => { e.stopPropagation(); setModal({ type: 'booking', data: b }); }}>
+                                            <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{getClient(b.clientId)}</div>
+                                            <div style={{ fontSize: 11, opacity: 0.9, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.project}</div>
+                                            <div style={{ fontSize: 11, opacity: 0.7 }}>{b.startHour}:00-{b.startHour + b.duration}:00</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function TableView({ bookings, getClient, setModal }) {
+    const sorted = [...bookings].sort((a, b) => a.startHour - b.startHour);
+    const statusStyle = { pending: { bg: '#332800', color: '#fbbf24' }, confirmed: { bg: '#002a1a', color: '#34d399' }, completed: { bg: '#001a33', color: '#60a5fa' }, cancelled: { bg: '#330011', color: '#f87171' } };
+    const statusLabel = { pending: '대기', confirmed: '확정', completed: '완료', cancelled: '취소' };
+
+    return (
+        <div className="card" style={{ overflow: 'hidden' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                    <tr style={{ borderBottom: '1px solid #222' }}>
+                        {['시간', '카테고리', '클라이언트', '프로젝트', '금액', '상태'].map(h => (
+                            <th key={h} style={{ textAlign: 'left', padding: 16, color: '#666', fontSize: 13, fontWeight: 500 }}>{h}</th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {sorted.length === 0 ? (
+                        <tr><td colSpan="6" style={{ padding: 40, textAlign: 'center', color: '#666' }}>예약이 없습니다</td></tr>
+                    ) : sorted.map(b => {
+                        const cat = CATEGORIES.find(c => c.id === b.category);
+                        const st = statusStyle[b.status];
+                        return (
+                            <tr key={b.id} style={{ borderBottom: '1px solid #1a1a1a', cursor: 'pointer' }} onClick={() => setModal({ type: 'booking', data: b })} onMouseOver={e => e.currentTarget.style.background = '#1a1a1a'} onMouseOut={e => e.currentTarget.style.background = 'transparent'}>
+                                <td style={{ padding: 16, fontFamily: 'monospace' }}>{b.startHour}:00 - {b.startHour + b.duration}:00</td>
+                                <td style={{ padding: 16 }}><span style={{ background: cat?.color, padding: '4px 12px', borderRadius: 4, fontSize: 12 }}>{cat?.name}</span></td>
+                                <td style={{ padding: 16, fontWeight: 500 }}>{getClient(b.clientId)}</td>
+                                <td style={{ padding: 16, color: '#999' }}>{b.project}</td>
+                                <td style={{ padding: 16 }}>₩{b.price?.toLocaleString()}</td>
+                                <td style={{ padding: 16 }}><span style={{ background: st?.bg, color: st?.color, padding: '4px 10px', borderRadius: 4, fontSize: 12 }}>{statusLabel[b.status]}</span></td>
+                            </tr>
+                        );
+                    })}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+function Calendar({ date, setDate, bookings, getClient, setModal, setView, fmt }) {
+    const [month, setMonth] = useState(new Date(date));
+    const y = month.getFullYear(), m = month.getMonth();
+    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
+    const days = [];
+    for (let i = 0; i < first.getDay(); i++) days.unshift({ d: new Date(y, m, -i), cur: false });
+    for (let i = 1; i <= last.getDate(); i++) days.push({ d: new Date(y, m, i), cur: true });
+    while (days.length < 42) days.push({ d: new Date(y, m + 1, days.length - last.getDate() - first.getDay() + 1), cur: false });
+
+    return (
+        <div className="card" style={{ padding: 24 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+                <button onClick={() => setMonth(new Date(y, m - 1))} className="btn" style={{ padding: '8px 16px', background: '#1a1a1a', border: '1px solid #333', borderRadius: 6, color: '#fff' }}>← 이전</button>
+                <div style={{ fontSize: 20, fontWeight: 600 }}>{y}년 {m + 1}월</div>
+                <button onClick={() => setMonth(new Date(y, m + 1))} className="btn" style={{ padding: '8px 16px', background: '#1a1a1a', border: '1px solid #333', borderRadius: 6, color: '#fff' }}>다음 →</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 8 }}>
+                {DAYS.map(d => <div key={d} style={{ textAlign: 'center', padding: 8, color: '#666', fontSize: 13 }}>{d}</div>)}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+                {days.map((day, i) => {
+                    const db = bookings.filter(b => b.date === fmt(day.d));
+                    const today = fmt(day.d) === fmt(new Date());
+                    return (
+                        <div key={i} onClick={() => { setDate(day.d); setView('scheduler'); }} className="btn"
+                            style={{ minHeight: 80, padding: 8, background: today ? '#1a1a1a' : 'transparent', border: '1px solid #222', borderRadius: 8, opacity: day.cur ? 1 : 0.3 }}>
+                            <div style={{ fontSize: 14, fontWeight: today ? 600 : 400, marginBottom: 4 }}>{day.d.getDate()}</div>
+                            {db.slice(0, 2).map(b => {
+                                const cat = CATEGORIES.find(c => c.id === b.category);
+                                return <div key={b.id} style={{ fontSize: 10, padding: '2px 4px', background: cat?.color, borderRadius: 3, marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{getClient(b.clientId)}</div>;
+                            })}
+                            {db.length > 2 && <div style={{ fontSize: 10, color: '#666' }}>+{db.length - 2}</div>}
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+function Clients({ clients, bookings, setModal }) {
+    const [search, setSearch] = useState('');
+    const filtered = clients.filter(c => c.name.includes(search) || c.company?.includes(search));
+    const stats = id => { const cb = bookings.filter(b => b.clientId === id); return { count: cb.length, revenue: cb.reduce((s, b) => s + (b.price || 0), 0) }; };
+
+    return (
+        <div>
+            <div style={{ marginBottom: 20 }}>
+                <input type="text" placeholder="검색..." value={search} onChange={e => setSearch(e.target.value)} className="input" style={{ maxWidth: 300 }} />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+                {filtered.map(c => {
+                    const s = stats(c.id);
+                    return (
+                        <div key={c.id} className="card btn" style={{ padding: 20 }} onClick={() => setModal({ type: 'client', data: c })}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+                                <div>
+                                    <div style={{ fontWeight: 600, marginBottom: 4 }}>{c.name}</div>
+                                    <div style={{ fontSize: 13, color: '#666' }}>{c.company}</div>
+                                </div>
+                                <div style={{ width: 40, height: 40, background: '#333', borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600 }}>{c.name[0]}</div>
+                            </div>
+                            <div style={{ fontSize: 13, color: '#888', marginBottom: 4 }}>📞 {c.phone}</div>
+                            <div style={{ fontSize: 13, color: '#888', marginBottom: 12 }}>✉️ {c.email}</div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 12, borderTop: '1px solid #222', fontSize: 13 }}>
+                                <span style={{ color: '#666' }}>예약 {s.count}건</span>
+                                <span style={{ color: '#fff' }}>₩{s.revenue.toLocaleString()}</span>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+function Stats({ bookings, clients, getClient }) {
+    const [period, setPeriod] = useState('month');
+    const range = () => {
+        const now = new Date();
+        if (period === 'week') { const s = new Date(now); s.setDate(s.getDate() - 7); return { start: s, end: now }; }
+        if (period === 'month') return { start: new Date(now.getFullYear(), now.getMonth(), 1), end: now };
+        return { start: new Date(now.getFullYear(), 0, 1), end: now };
+    };
+    const filtered = useMemo(() => {
+        const { start, end } = range();
+        return bookings.filter(b => { const d = new Date(b.date); return d >= start && d <= end; });
+    }, [bookings, period]);
+
+    const stats = useMemo(() => {
+        const total = filtered.reduce((s, b) => s + (b.price || 0), 0);
+        const completed = filtered.filter(b => b.status === 'completed').reduce((s, b) => s + (b.price || 0), 0);
+        const pending = filtered.filter(b => b.status === 'pending').reduce((s, b) => s + (b.price || 0), 0);
+        const cats = CATEGORIES.map(c => {
+            const cb = filtered.filter(b => b.category === c.id);
+            return { ...c, count: cb.length, revenue: cb.reduce((s, b) => s + (b.price || 0), 0), hours: cb.reduce((s, b) => s + (b.duration || 0), 0) };
+        });
+        const cls = clients.map(c => {
+            const cb = filtered.filter(b => b.clientId === c.id);
+            return { ...c, count: cb.length, revenue: cb.reduce((s, b) => s + (b.price || 0), 0) };
+        }).filter(c => c.count > 0).sort((a, b) => b.revenue - a.revenue);
+        return { total, completed, pending, cats, cls, count: filtered.length };
+    }, [filtered, clients]);
+
+    return (
+        <div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
+                {[{ id: 'week', label: '7일' }, { id: 'month', label: '이번달' }, { id: 'year', label: '올해' }].map(p => (
+                    <button key={p.id} onClick={() => setPeriod(p.id)} className="btn" style={{ padding: '10px 20px', background: period === p.id ? '#fff' : '#1a1a1a', color: period === p.id ? '#000' : '#888', border: 'none', borderRadius: 8 }}>{p.label}</button>
+                ))}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 24 }}>
+                {[{ label: '총 예약', value: `${stats.count}건` }, { label: '총 매출', value: `₩${stats.total.toLocaleString()}` }, { label: '완료', value: `₩${stats.completed.toLocaleString()}` }, { label: '대기', value: `₩${stats.pending.toLocaleString()}` }].map((s, i) => (
+                    <div key={i} className="card" style={{ padding: 24 }}>
+                        <div style={{ color: '#666', fontSize: 13, marginBottom: 8 }}>{s.label}</div>
+                        <div style={{ fontSize: 28, fontWeight: 700 }}>{s.value}</div>
+                    </div>
+                ))}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: 16 }}>
+                <div className="card" style={{ padding: 24 }}>
+                    <div style={{ fontWeight: 600, marginBottom: 16 }}>카테고리별</div>
+                    {stats.cats.map(c => (
+                        <div key={c.id} style={{ marginBottom: 16 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <div style={{ width: 12, height: 12, borderRadius: 3, background: c.color }} />
+                                    <span>{c.name}</span>
+                                </div>
+                                <span>₩{c.revenue.toLocaleString()}</span>
+                            </div>
+                            <div style={{ height: 6, background: '#222', borderRadius: 3 }}>
+                                <div style={{ height: '100%', background: c.color, borderRadius: 3, width: `${stats.total ? (c.revenue / stats.total) * 100 : 0}%` }} />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+                <div className="card" style={{ padding: 24 }}>
+                    <div style={{ fontWeight: 600, marginBottom: 16 }}>클라이언트 TOP 5</div>
+                    {stats.cls.slice(0, 5).map((c, i) => (
+                        <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, background: '#1a1a1a', borderRadius: 8, marginBottom: 8 }}>
+                            <div style={{ width: 28, height: 28, background: '#333', borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600 }}>{i + 1}</div>
+                            <div style={{ flex: 1 }}>
+                                <div style={{ fontWeight: 500 }}>{c.name}</div>
+                                <div style={{ fontSize: 12, color: '#666' }}>{c.count}건</div>
+                            </div>
+                            <div style={{ fontWeight: 600 }}>₩{c.revenue.toLocaleString()}</div>
+                        </div>
+                    ))}
+                    {stats.cls.length === 0 && <div style={{ color: '#666', textAlign: 'center', padding: 20 }}>데이터 없음</div>}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function BookingModal({ data, clients, onSave, onClose, onDelete }) {
+    const [form, setForm] = useState(data || { category: 'product', clientId: '', project: '', date: fmt(new Date()), startHour: 9, duration: 2, note: '', price: 600000, status: 'pending' });
+    const setCat = id => { const c = CATEGORIES.find(x => x.id === id); setForm({ ...form, category: id, price: c ? c.price * form.duration : form.price }); };
+    const setDur = d => { const c = CATEGORIES.find(x => x.id === form.category); setForm({ ...form, duration: +d, price: c ? c.price * +d : form.price }); };
+    const submit = e => { e.preventDefault(); if (!form.clientId || !form.project) { alert('필수 항목을 입력하세요'); return; } onSave(form); };
+
+    return (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, zIndex: 1000 }} onClick={onClose}>
+            <div className="card" style={{ width: '100%', maxWidth: 480, maxHeight: '90vh', overflow: 'auto', padding: 24 }} onClick={e => e.stopPropagation()}>
+                <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 24 }}>{data?.id ? '예약 수정' : '새 예약'}</div>
+                <form onSubmit={submit}>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>카테고리</label>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                            {CATEGORIES.map(c => (
+                                <button key={c.id} type="button" onClick={() => setCat(c.id)} className="btn" style={{ padding: 12, background: form.category === c.id ? c.color : '#1a1a1a', border: form.category === c.id ? 'none' : '1px solid #333', borderRadius: 8, color: '#fff', fontSize: 13 }}>{c.name}</button>
+                            ))}
+                        </div>
+                    </div>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>클라이언트 *</label>
+                        <select value={form.clientId} onChange={e => setForm({ ...form, clientId: +e.target.value || '' })} className="input">
+                            <option value="">선택</option>
+                            {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                    </div>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>프로젝트 *</label>
+                        <input type="text" value={form.project} onChange={e => setForm({ ...form, project: e.target.value })} className="input" placeholder="프로젝트명" />
+                    </div>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>날짜</label>
+                        <input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" />
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+                        <div>
+                            <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>시작</label>
+                            <select value={form.startHour} onChange={e => setForm({ ...form, startHour: +e.target.value })} className="input">
+                                {HOURS.map(h => <option key={h} value={h}>{h}:00</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>시간</label>
+                            <select value={form.duration} onChange={e => setDur(e.target.value)} className="input">
+                                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(h => <option key={h} value={h}>{h}시간</option>)}
+                            </select>
+                        </div>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+                        <div>
+                            <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>금액</label>
+                            <input type="number" value={form.price} onChange={e => setForm({ ...form, price: +e.target.value })} className="input" />
+                        </div>
+                        <div>
+                            <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>상태</label>
+                            <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} className="input">
+                                <option value="pending">대기</option>
+                                <option value="confirmed">확정</option>
+                                <option value="completed">완료</option>
+                                <option value="cancelled">취소</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div style={{ marginBottom: 24 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>메모</label>
+                        <textarea value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} className="input" rows="2" style={{ resize: 'none' }} />
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                        {onDelete && <button type="button" onClick={onDelete} className="btn" style={{ padding: 14, background: '#331111', color: '#f87171', border: 'none', borderRadius: 8 }}>삭제</button>}
+                        <button type="button" onClick={onClose} className="btn" style={{ flex: 1, padding: 14, background: '#1a1a1a', color: '#888', border: '1px solid #333', borderRadius: 8 }}>취소</button>
+                        <button type="submit" className="btn" style={{ flex: 1, padding: 14, background: '#fff', color: '#000', border: 'none', borderRadius: 8, fontWeight: 600 }}>{data?.id ? '수정' : '저장'}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+}
+
+function ClientModal({ data, onSave, onClose, onDelete }) {
+    const [form, setForm] = useState(data || { name: '', contact: '', phone: '', email: '', company: '', note: '' });
+    const submit = e => { e.preventDefault(); if (!form.name || !form.phone) { alert('필수 항목을 입력하세요'); return; } onSave(form); };
+
+    return (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, zIndex: 1000 }} onClick={onClose}>
+            <div className="card" style={{ width: '100%', maxWidth: 420, maxHeight: '90vh', overflow: 'auto', padding: 24 }} onClick={e => e.stopPropagation()}>
+                <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 24 }}>{data?.id ? '클라이언트 수정' : '새 클라이언트'}</div>
+                <form onSubmit={submit}>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>이름 *</label>
+                        <input type="text" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="input" placeholder="이름" />
+                    </div>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>회사</label>
+                        <input type="text" value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} className="input" placeholder="회사명" />
+                    </div>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>담당자</label>
+                        <input type="text" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} className="input" placeholder="담당자" />
+                    </div>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>연락처 *</label>
+                        <input type="tel" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className="input" placeholder="010-0000-0000" />
+                    </div>
+                    <div style={{ marginBottom: 16 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>이메일</label>
+                        <input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className="input" placeholder="email@example.com" />
+                    </div>
+                    <div style={{ marginBottom: 24 }}>
+                        <label style={{ display: 'block', color: '#888', fontSize: 13, marginBottom: 8 }}>메모</label>
+                        <textarea value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} className="input" rows="2" style={{ resize: 'none' }} />
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                        {onDelete && <button type="button" onClick={onDelete} className="btn" style={{ padding: 14, background: '#331111', color: '#f87171', border: 'none', borderRadius: 8 }}>삭제</button>}
+                        <button type="button" onClick={onClose} className="btn" style={{ flex: 1, padding: 14, background: '#1a1a1a', color: '#888', border: '1px solid #333', borderRadius: 8 }}>취소</button>
+                        <button type="submit" className="btn" style={{ flex: 1, padding: 14, background: '#fff', color: '#000', border: 'none', borderRadius: 8, fontWeight: 600 }}>{data?.id ? '수정' : '저장'}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
