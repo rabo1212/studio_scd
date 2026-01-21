@@ -86,6 +86,7 @@ function App() {
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                     {['scheduler', 'calendar', 'clients', 'stats'].map(v => <button key={v} onClick={() => setView(v)} className="btn" style={{ padding: '10px 20px', background: view === v ? '#fff' : '#1a1a1a', color: view === v ? '#000' : '#888', borderRadius: 8, fontWeight: 500 }}>{v === 'scheduler' ? '스케줄러' : v === 'calendar' ? '월간' : v === 'clients' ? '클라이언트' : '통계'}</button>)}
+                    <a href="https://archive-note.vercel.app" target="_blank" className="btn" style={{ padding: '10px 20px', background: '#1a1a1a', color: '#888', borderRadius: 8, fontWeight: 500, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>Archive Note <span style={{ fontSize: 12 }}>↗</span></a>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                     <button onClick={() => setModal({ t: 'c' })} className="btn" style={{ padding: '10px 16px', background: '#1a1a1a', color: '#fff', border: '1px solid #333', borderRadius: 8 }}>+ 클라이언트</button>
